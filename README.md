@@ -1,246 +1,296 @@
-# ProjBobcat [![CodeQL](https://github.com/Corona-Studio/ProjBobcat/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/Corona-Studio/ProjBobcat/actions/workflows/codeql-analysis.yml)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Corona-Studio/ProjBobcat/master/ProjBobcat/ProjBobcat/.nuget/Bobcat.png" alt="ProjBobcat" width="120" height="120" />
+</p>
 
-## [简体中文](https://github.com/Corona-Studio/ProjBobcat/blob/master/README_zh_cn.md)
+<h1 align="center">ProjBobcat</h1>
 
-![Hx18lYLKR43WAb2](https://user-images.githubusercontent.com/25716486/172503112-95515b07-52ee-4d1e-868e-b87137c6034e.png)
-![CodeFactor Grade](https://img.shields.io/codefactor/grade/github/corona-studio/projbobcat?logo=codefactor&style=for-the-badge)
-![Nuget](https://img.shields.io/nuget/v/ProjBobcat?logo=nuget&style=for-the-badge)
-![Nuget](https://img.shields.io/nuget/dt/projbobcat?logo=nuget&style=for-the-badge)
-![GitHub](https://img.shields.io/github/license/corona-studio/projbobcat?logo=github&style=for-the-badge)
-![Maintenance](https://img.shields.io/maintenance/yes/2026?logo=diaspora&style=for-the-badge)
-![GitHub commit activity](https://img.shields.io/github/commit-activity/m/Corona-Studio/ProjBobcat?style=for-the-badge)
-![GitHub closed pull requests](https://img.shields.io/github/issues-pr-closed/corona-studio/projbobcat?logo=github&style=for-the-badge)
-![GitHub repo size](https://img.shields.io/github/repo-size/corona-studio/projbobcat?logo=github&style=for-the-badge)
-![GitHub stars](https://img.shields.io/github/stars/corona-studio/projbobcat?logo=github&style=for-the-badge)
+<p align="center">
+  A modern, NativeAOT-compatible, cross-platform Minecraft launcher core for .NET.
+</p>
 
-The next-generation Minecraft launcher core written in C# provides the freest, fastest, and most complete experience.
+<p align="center">
+  <a href="https://www.nuget.org/packages/ProjBobcat"><img src="https://img.shields.io/nuget/v/ProjBobcat?logo=nuget" alt="NuGet Version" /></a>
+  <a href="https://www.nuget.org/packages/ProjBobcat"><img src="https://img.shields.io/nuget/dt/ProjBobcat?logo=nuget" alt="NuGet Downloads" /></a>
+  <a href="https://github.com/Corona-Studio/ProjBobcat/actions/workflows/codeql-analysis.yml"><img src="https://github.com/Corona-Studio/ProjBobcat/actions/workflows/codeql-analysis.yml/badge.svg" alt="CodeQL" /></a>
+  <a href="https://github.com/Corona-Studio/ProjBobcat/blob/master/LICENSE"><img src="https://img.shields.io/github/license/Corona-Studio/ProjBobcat?label=license" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white" alt=".NET 11.0" />
+  <img src="https://img.shields.io/badge/NativeAOT-Compatible-2EA44F" alt="NativeAOT Compatible" />
+</p>
 
-Developed and maintained by Corona Studio.
+<p align="center">
+  <a href="https://corona.studio">Website</a>
+  · <a href="https://kb.corona.studio/">Knowledge Base</a>
+  · <a href="https://www.nuget.org/packages/ProjBobcat">NuGet</a>
+  · <a href="https://github.com/Corona-Studio/ProjBobcat/issues">Issues</a>
+  · <a href="https://github.com/Corona-Studio/ProjBobcat/blob/master/SECURITY.md">Security</a>
+  · <a href="https://github.com/Corona-Studio/ProjBobcat/blob/master/README_zh_cn.md">简体中文</a>
+</p>
 
-## NativeAOT (ahead-of-time compilation) Support
+---
 
-ProjBobcat provides full support for [NativeAot](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/).
+## Overview
 
-Native AOT apps start up very quickly and use less memory. Users of the application can run it on a machine that doesn't have the .NET runtime installed. 
+ProjBobcat is a next-generation Minecraft launcher core written in C# 15 for `.NET 11`, developed and maintained by Corona Studio and powering [LauncherX](https://github.com/Corona-Studio/LauncherX).
 
-## Multi-Platform Support
+- **NativeAOT & trimming ready** — Built with `IsAotCompatible=true`, source-generated `System.Text.Json` serializer contexts, and an AOT-compatible `SharpJsonRepair` library for fast startup, low memory overhead, and self-contained native binaries.
+- **Cross-platform** — Supports Windows (`x64`, `arm64`), macOS (`x64`, `arm64`), and Linux (`x64`, `arm64`), including Windows Bedrock/UWP detection and launching via `DefaultMineCraftUWPCore`.
+- **Profile-independent & caller-owned** — Discovers installed versions without creating or mutating legacy launcher profile files, accepts caller-owned `LaunchSettings` and `ILauncherAccountParser` implementations, and uses `IHttpClientFactory` for modern HTTP connection management.
 
-Currently, we are working on the multi-platform support for ProjBobcat
-| Platform | Status             |
-| -------- | ------------------ |
-| Windows  | :white_check_mark: |
-| macOS    | :white_check_mark: |
-| Linux    | :white_check_mark: |
+## Capabilities
 
-## [Ad] An Awesome Typescript Launcher Core
-[Repo Link](https://github.com/Voxelum/minecraft-launcher-core-node)
+- **Launch core & version resolution** — `DefaultGameCore`, `DefaultVersionLocator`, and `DefaultLaunchArgumentParser` with recursive version inheritance, version isolation, configurable `NativeReplacementPolicy` (`Disabled`, `LegacyOnly`, `All`), custom JVM/game arguments, environment variables, pre-launch/post-exit/wrapper commands, UTF-8 console encoding, IPv4 networking preference, legacy multiplayer trust-store fixes, and `DefaultMineCraftUWPCore` on Windows.
+- **Authentication** — `MicrosoftAuthenticator` (Microsoft OAuth / Xbox Live / XSTS / Minecraft Services with typed `GraphResponse<T>` results), `YggdrasilAuthenticator` (third-party `authlib-injector` servers), `OfflineAuthenticator`, and `ILauncherAccountParser` / `DefaultLauncherAccountParser` (`launcher_accounts.json`).
+- **Resource completion & downloading** — `DefaultResourceCompleter` featuring two-phase discovery-then-download, deduplicated stable download totals, SHA-1 verification, segmented multi-part downloads, retries, timeouts, and cancellation; includes `VersionInfoResolver`, `AssetInfoResolver`, `LibraryInfoResolver`, and `GameLoggingInfoResolver` with multi-mirror `DownloadUriInfo` support.
+- **Mod loader & modpack installers** — `HighVersionForgeInstaller`, `LegacyForgeInstaller` (`ForgeInstallerFactory`), `FabricInstaller`, `QuiltInstaller`, `OptifineInstaller`, `LiteLoaderInstaller`, `CurseForgeInstaller`, and `ModrinthInstaller` (`.mrpack`).
+- **Ecosystem APIs & server ping** — `CurseForgeApiService`, `ModrinthApiService`, and `ServerPingService` (Minecraft Server List Ping with DNS SRV `_minecraft._tcp` lookup and cancellation).
+- **Diagnostics & system utilities** — `DefaultGameLogResolver` for structured log4j/stdout parsing, `DefaultLogAnalyzer` for automated crash cause detection (including `UnsupportedClassVersionError` Java mismatches), async cross-platform Java discovery (`SystemInfoHelper.FindJava`), CPU/memory/translation-layer inspection, `TomlParser`, and `SharpJsonRepair`.
 
-All you need for Minecraft launcher in typescript. https://voxelum.github.io/minecraft-launcher-core-node/
+## Requirements and Installation
 
-## Reminder before installation
+- **Target framework**: `.NET 11` (`net11.0`)
+- **Process architecture**: 64-bit (`x64` / `arm64`) recommended; avoid preferring 32-bit builds
+- **HTTP client**: Network-backed components accept `IHttpClientFactory` (for example from `Microsoft.Extensions.Http`)
 
-+ ProjBobcat targets .NET 11.
-+ Due to the limitation of the default number of connections in .NET, you need to manually override the number of connections to ensure that some methods in <DownloadHelper> are executed typically. You can add the following code in App.xaml.cs or the entry point of the program to complete the modification (The maximum value should not exceed 1024)
+Install from NuGet:
 
-```c#
-using System.Net;
-
-ServicePointManager.DefaultConnectionLimit = 512;
+```bash
+dotnet add package ProjBobcat
 ```
 
-## Installation
+Or in the Visual Studio Package Manager Console:
 
-There are two methods for the first step:
-* Clone and copy ProjBobcat's source code to your solution folder, then add ProjBobcat's reference to your project.
-* Directly install ProjBobcat via Nuget Package Manager or execute
-
-```
+```powershell
 Install-Package ProjBobcat
 ```
-in Package Manager Console.
 
-## Roadmap
+You can also add ProjBobcat as a Git submodule and reference `ProjBobcat/ProjBobcat/ProjBobcat.csproj` directly.
 
-| Function                                                      | Status             |
-| ------------------------------------------------------------- | ------------------ |
-| Offline Auth Model                                            | :white_check_mark: |
-| Online Auth Model (Yggdrasil)                                 | :white_check_mark: |
-| Online Auth Model (Microsoft)                                 | :white_check_mark: |
-| Version Isolation                                             | :white_check_mark: |
-| launcher_profiles.json Analysis                               | :white_check_mark: |
-| launcher_accounts.json Analysis                               | :white_check_mark: |
-| Nuget Distribution                                            | :white_check_mark: |
-| Old Forge Installation Model                                  | :white_check_mark: |
-| New Forge Installation Model                                  | :white_check_mark: |
-| Optifine Installation Model                                   | :white_check_mark: |
-| Fabric Installation Model                                     | :white_check_mark: |
-| LiteLoader Installation Model                                 | :white_check_mark: |
-| Resource Auto Completion (Multi-thread downloader)            | :white_check_mark: |
-| Minecraft: Windows 10 Edition Support (Detector and launcher) | :white_check_mark: |
-| Game log resolver                                             | :white_check_mark: |
-| Game crashing detector                                        | :white_check_mark: |
+## Core Components
 
-## Instruction
+| Class | Interface / Base Class | Responsibility |
+|:--|:--|:--|
+| `DefaultGameCore` | `IGameCore` / `GameCoreBase` | Coordinates version resolution, authentication, argument building, and process launch |
+| `DefaultVersionLocator` | `IVersionLocator` / `VersionLocatorBase` | Scans `.minecraft/versions`, resolves version inheritance, and extracts natives/libraries |
+| `DefaultLaunchArgumentParser` | `IArgumentParser` / `LaunchArgumentParserBase` | Builds JVM and Minecraft command-line arguments |
+| `DefaultResourceCompleter` | `IResourceCompleter` | Resolves, verifies, and downloads missing game jars, assets, libraries, and logging configs |
+| `DefaultGameLogResolver` | `IGameLogResolver` | Parses vanilla, Forge/NeoForge, Fabric, Quilt, and legacy log output into structured entries |
+| `DefaultLogAnalyzer` | `ILogAnalyzer` | Inspects recent game and crash logs to diagnose common failure causes |
+| `ServerPingService` | `ProgressReportBase` | Queries Minecraft server status and latency with optional SRV DNS resolution |
 
-Please note: ProjBobcat requires non-32-bit preferred compilation in your main project.
+## Quick Start
 
-ProjBobcat provides 3 main components & a core to form the whole core framework.
-
-| Class                        | Parent Interface       | Parent Class              | Function                                           |
-| ---------------------------- | ---------------------- | ------------------------- | -------------------------------------------------- |
-| DefaultGameCore              | IGameCore              | NG                        | All Implementations of the Default Launch Core     |
-| DefaultLaunchArgumentParser  | IArgumentParser        | LaunchArgumentParserBase  | The Default Argument Analysis Tool                 |
-| DefaultVersionLocator        | IVersionLocator        | VersionLocatorBase        | Game Version Locator                               |
-
-Selective components:
-
-| Class                    | Parent Interface   | Parent Class | Function                                              |
-| ------------------------ | ------------------ | ------------ | ----------------------------------------------------- |
-| DefaultResourceCompleter | IResourceCompleter | NG           | All Implementations of the Default Resource Completer |
-
-### Quick Startup
-
-#### Java Detection
+### 1. Discover Java Runtimes
 
 ```csharp
-var javaList = ProjBobcat.Class.Helper.SystemInfoHelper.FindJava(); // Returns a list of all Java installations found in the registry.
+using ProjBobcat.Class.Helper;
+
+var javaPaths = new List<string>();
+await foreach (var path in SystemInfoHelper.FindJava(fullSearch: false))
+{
+    javaPaths.Add(path);
+}
 ```
 
-#### Core Initialization
+### 2. Initialize the Core and Scan Versions
 
 ```csharp
-var core = new DefaultGameCore
+using ProjBobcat.Class.Model;
+using ProjBobcat.DefaultComponent.Launch;
+using ProjBobcat.DefaultComponent.Launch.GameCore;
+using ProjBobcat.DefaultComponent.Logging;
+
+var rootPath = Path.GetFullPath(".minecraft");
+var clientToken = Guid.NewGuid();
+
+using var core = new DefaultGameCore
 {
-  ClientToken = clientToken,
-  RootPath = rootPath,
-  VersionLocator = new DefaultVersionLocator(rootPath)
-  {
-    LauncherAccountParser = new DefaultLauncherAccountParser(rootPath, clientToken)
-  },
-  GameLogResolver = new DefaultGameLogResolver()
+    ClientToken = clientToken,
+    RootPath = rootPath,
+    VersionLocator = new DefaultVersionLocator(rootPath)
+    {
+        LauncherAccountParser = new DefaultLauncherAccountParser(rootPath, clientToken)
+    },
+    GameLogResolver = new DefaultGameLogResolver()
+};
+
+var versions = core.VersionLocator.GetAllGames().OfType<VersionInfo>().ToList();
+```
+
+### 3. Verify and Complete Game Resources
+
+Resolve a `VersionInfo` for your target `JavaRuntimeInfo`, then run `DefaultResourceCompleter` with the built-in resolvers. Pass custom `DownloadUriInfo` collections to `AssetInfoResolver`, `LibraryInfoResolver`, or `VersionInfoResolver` if you want to use mirror sources.
+
+```csharp
+using System.Runtime.InteropServices;
+using ProjBobcat.Class.Model;
+using ProjBobcat.DefaultComponent;
+using ProjBobcat.DefaultComponent.ResourceInfoResolver;
+
+// Obtain IHttpClientFactory from your DI container (e.g. services.AddHttpClient()).
+IHttpClientFactory httpClientFactory = ...;
+
+var java = new JavaRuntimeInfo(
+    JavaPath: javaPaths[0],
+    JavaPlatform: SystemInfoHelper.GetOsPlatform(),
+    JavaArch: RuntimeInformation.ProcessArchitecture,
+    UseSystemGlfwOnLinux: false,
+    UseSystemOpenAlOnLinux: false);
+
+var resolvedGame = core.VersionLocator.ResolveGame(
+    versions[0],
+    NativeReplacementPolicy.Disabled,
+    java)!;
+
+using var completer = new DefaultResourceCompleter
+{
+    HttpClientFactory = httpClientFactory,
+    ResourceInfoResolvers =
+    [
+        new VersionInfoResolver(),
+        new AssetInfoResolver { HttpClientFactory = httpClientFactory },
+        new LibraryInfoResolver()
+    ]
+};
+
+completer.GameResourceInfoResolveStatus += (_, args) =>
+    Console.WriteLine($"[Resolve] {args.Status} ({args.Progress.DisplayValue:F1}%)");
+completer.DownloadFileChangedEvent += (_, args) =>
+    Console.WriteLine($"[Download] {args.ProgressPercentage.DisplayValue:F1}% ({args.Speed:F0} B/s)");
+completer.DownloadFileCompletedEvent += (_, args) =>
+    Console.WriteLine($"[Completed] Total pending: {args.TotalNeedToDownload}");
+
+var checkResult = await completer.CheckAndDownloadTaskAsync(
+    core.RootPath,
+    checkLocalFiles: true,
+    resolvedGame,
+    CancellationToken.None);
+```
+
+| Event | Signature | Description |
+|:--|:--|:--|
+| `GameResourceInfoResolveStatus` | `EventHandler<GameResourceInfoResolveEventArgs>` | Resolver discovery progress and status |
+| `DownloadFileChangedEvent` | `EventHandler<DownloadFileChangedEventArgs>` | Aggregate download progress, speed, and byte counts |
+| `DownloadFileCompletedEvent` | `EventHandler<GameResourceDownloadedEventArgs>` | Per-file completion notification |
+
+### 4. Configure Authentication
+
+Choose an authenticator backed by your `ILauncherAccountParser` (either `DefaultLauncherAccountParser` or your own implementation):
+
+```csharp
+using ProjBobcat.Class.Model.MicrosoftAuth;
+using ProjBobcat.DefaultComponent.Authenticator;
+
+var accountParser = core.VersionLocator.LauncherAccountParser!;
+
+// Offline account
+var offlineAuth = new OfflineAuthenticator
+{
+    Username = "Steve",
+    LauncherAccountParser = accountParser
+};
+
+// Third-party Yggdrasil (authlib-injector) account
+var yggdrasilAuth = new YggdrasilAuthenticator
+{
+    AuthServer = "https://auth.example.com/api/yggdrasil",
+    Email = "player@example.com",
+    Password = "password",
+    HttpClientFactory = httpClientFactory,
+    LauncherAccountParser = accountParser
+};
+
+// Microsoft account (configure app registration once at startup)
+MicrosoftAuthenticator.Configure(new MicrosoftAuthenticatorAPISettings
+{
+    ClientId = "<your-azure-client-id>",
+    TenentId = "consumers",
+    Scopes = [MicrosoftAuthenticator.MSAuthScope]
+});
+
+var microsoftAuth = new MicrosoftAuthenticator
+{
+    HttpClientFactory = httpClientFactory,
+    LauncherAccountParser = accountParser,
+    CacheTokenProvider = async auth =>
+    {
+        // Load or refresh cached Microsoft Graph OAuth tokens here
+        return new CacheTokenProviderResult(false, false, null, null);
+    }
 };
 ```
 
-#### Game Scanning
+### 5. Launch the Game
 
 ```csharp
-List<VersionInfo> gameList = core.VersionLocator.GetAllGames().ToList();
-```
+using ProjBobcat.Class.Model;
 
-#### Resource Completion
-
-```csharp
-//Here we use mcbbs' download source, change the uri to meet your need.
-var drc = new DefaultResourceCompleter
+var versionId = versions[0].Id;
+var launchSettings = new LaunchSettings
 {
-    ResourceInfoResolvers = new List<IResourceInfoResolver>(2)
+    GameName = versionId,
+    GamePath = core.RootPath,
+    GameResourcePath = core.RootPath,
+    Version = versionId,
+    VersionLocator = core.VersionLocator,
+    Authenticator = offlineAuth,
+    VersionInsulation = true,
+    NativeReplacementPolicy = NativeReplacementPolicy.Disabled,
+    UseShellExecute = false,
+    GameEnvironmentVariables = [],
+    UseV4NetworkingStack = false,
+    PreferUtf8Encoding = true,
+    AutoApplyFixForOldMultiPlayerGame = false,
+    OldGameTrustStorePath = null,
+    GameArguments = new GameArguments
     {
-        new AssetInfoResolver
-        {
-            AssetIndexUriRoot = "https://download.mcbbs.net/",
-            AssetUriRoot = "https://download.mcbbs.net/assets/",
-            BasePath = core.RootPath,
-            VersionInfo = gameList[0]
-        },
-        new LibraryInfoResolver
-        {
-            BasePath = core.RootPath,
-            LibraryUriRoot = "https://download.mcbbs.net/maven/",
-            VersionInfo = gameList[0]
-        }
+        Java = java,
+        MinMemory = 512,
+        MaxMemory = 2048,
+        GcType = GcType.G1Gc,
+        Resolution = new ResolutionModel { Width = 1280, Height = 720 }
     }
 };
 
-await drc.CheckAndDownloadTaskAsync().ConfigureAwait(false);
+core.LaunchLogEventDelegate += (_, args) =>
+    Console.WriteLine($"[Launch] {args.Item} ({args.ItemRunTime.TotalMilliseconds:F0} ms)");
+core.GameLogEventDelegate += (_, args) =>
+    Console.WriteLine($"[Game] {args.RawContent}");
+core.GameExitEventDelegate += (_, args) =>
+    Console.WriteLine($"[Exit] Code: {args.ExitCode}");
+
+var launchResult = await core.LaunchTaskAsync(launchSettings);
 ```
 
-Here are some events which you could bind to your program.
+| Event | Signature | Description |
+|:--|:--|:--|
+| `LaunchLogEventDelegate` | `EventHandler<LaunchLogEventArgs>` | Launcher pipeline stage timings |
+| `GameLogEventDelegate` | `EventHandler<GameLogEventArgs>` | Parsed and raw game stdout/stderr log lines |
+| `GameExitEventDelegate` | `EventHandler<GameExitEventArgs>` | Game process exit code and exception details |
 
-| Name                          | Method Signature                                    | Refers to                         |
-| ----------------------------- | --------------------------------------------------- | --------------------------------- |
-| GameResourceInfoResolveStatus | (object sender, GameResourceInfoResolveEventArgs e) | Resolver status                   |
-| DownloadFileChangedEvent      | (object sender, DownloadFileChangedEventArgs e)     | All files download status changed |
-| DownloadFileCompletedEvent    | (object sender, DownloadFileCompletedEventArgs e)   | Single file download completed    |
+## Build and Test from Source
 
-#### Launch Configuration
-
-```csharp
-var launchSettings = new LaunchSettings
-{
-    FallBackGameArguments = new GameArguments // Default game arguments for all games in .minecraft/ as the fallback of specific game launch.
-    {
-        GcType = GcType.G1Gc, // GC type
-        JavaExecutable = javaPath, //The path of Java executable
-        Resolution = new ResolutionModel // Game Window's Resolution
-        {
-            Height = 600, // Height
-            Width = 800 // Width
-        },
-        MinMemory = 512, // Minimal Memory
-        MaxMemory = 1024 // Maximum Memory
-    },
-    Version = versionId, // The version ID of the game to launch, such as 1.7.10 or 1.15.2
-    VersionInsulation = false // Version Isolation
-    GameResourcePath = Core.RootPath, // Root path of the game resource(.minecraft/)
-    GamePath = path, // Root path of the game (.minecraft/versions/)
-    VersionLocator = Core.VersionLocator // Game's version locator
-};
-
-launchSettings.GameArguments = new GameArguments // (Optional) The arguments of specific game launch, the undefined settings here will be redirected to the fallback settings mentioned previously.
-{
-    AdvanceArguments = specificArguments , // Advanced launch arguments
-    JavaExecutable = specificJavaExecutable, // JAVA's path
-    Resolution = specificResolution, // The window's size
-    MinMemory = specificMinMemory, // Minimum Memory
-    MaxMemory = specificMaxMemory // Maximum Memory
-};
+```bash
+git clone https://github.com/Corona-Studio/ProjBobcat.git
+cd ProjBobcat
+dotnet restore ProjBobcat/ProjBobcat.slnx
+dotnet build ProjBobcat/ProjBobcat.slnx -c Release --no-restore
+dotnet test ProjBobcat/ProjBobcat.slnx -c Release --no-build
 ```
 
-Here are some events which you could bind to your program.
+ProjBobcat uses central package management (`Directory.Packages.props`), automatically inheriting the parent policy when embedded as a submodule inside [LauncherX](https://github.com/Corona-Studio/LauncherX) and falling back to standalone package versions otherwise.
 
-| Name                   | Method Signature                      | Refers to |
-| ---------------------- | ------------------------------------- | --------- |
-| GameExitEventDelegate  | (object sender, GameExitEventArgs e)  | Game Exit |
-| GameLogEventDelegate   | (object sender, GameLogEventArgs e)   | Game Log  |
-| LaunchLogEventDelegate | (object sender, LaunchLogEventArgs e) | Core Log  |
+## Contributing, Security, and Community
 
-#### Define Auth Model
+- **Issues & Pull Requests**: Report bugs or contribute improvements via [GitHub Issues](https://github.com/Corona-Studio/ProjBobcat/issues) and [Pull Requests](https://github.com/Corona-Studio/ProjBobcat/pulls).
+- **Tutorials & Docs**: Visit the [Corona Studio Knowledge Base](https://kb.corona.studio/).
+- **Security**: See [SECURITY.md](https://github.com/Corona-Studio/ProjBobcat/blob/master/SECURITY.md) for supported versions and vulnerability reporting.
 
-Offline:
+## License and Disclaimer
 
-```csharp
-launchSettings.Authenticator = new OfflineAuthenticator
-{
-    Username = "Username"
-    LauncherAccountParser = core.VersionLocator.LauncherAccountParser // launcher_profiles.json parser
-},
-```
+ProjBobcat is licensed under the [MIT License](https://github.com/Corona-Studio/ProjBobcat/blob/master/LICENSE).
 
-Online:
+ProjBobcat is an independent project and is not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Studios.
 
-```csharp
-launchSettings.Authenticator = new YggdrasilAuthenticator
-{
-    LauncherAccountParser = core.VersionLocator.LauncherAccountParser
-    Email = "example@example.com", // Registered E-mail address on Mojang authentication server.
-    Password = "password"
-};
-```
-
-#### Launch!
-
-```csharp
-var result = await Core.LaunchTaskAsync(launchSettings).ConfigureAwait(true); // Returns the launch result
-```
-
-## Stats
-![Alt](https://repobeats.axiom.co/api/embed/d8d56d4c2023d90ea067d5b3ca83ed5da4979289.svg "Repobeats analytics image")
-
-## License
-MIT. This means that you can modify or use our code for any purpose, however copyright notice and permission notice shall be included in all copies or substantial portions of your software.
-
-## Disclaimer
-ProjBobcat is not affiliated with Mojang or any part of its software.
-
-## Hall of Shame
-Here we'll list all programs using our code without obeying MIT License.
+<p align="center">
+  Copyright © 2026 <a href="https://github.com/Corona-Studio">Corona Studio</a>
+</p>
