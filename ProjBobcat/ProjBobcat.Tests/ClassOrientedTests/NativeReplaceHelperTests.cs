@@ -170,4 +170,136 @@ public class NativeReplaceHelperTests
             "org.lwjgl:lwjgl:3.4.3:natives-linux-arm64", "org.lwjgl:lwjgl-sdl:3.4.3:natives-linux-arm64"
         }, result.Libraries.Select(lib => lib.Name).ToArray());
     }
+
+    [TestMethod]
+    [DataRow("1.19.4", "3.3.1", NativeReplacementPolicy.LegacyOnly, "3.3.1")]
+    [DataRow("1.20.1", "3.3.1", NativeReplacementPolicy.LegacyOnly, "3.3.1")]
+    [DataRow("1.19.4", "3.3.1", NativeReplacementPolicy.All, "3.3.2")]
+    [DataRow("1.21.1", "3.3.3", NativeReplacementPolicy.LegacyOnly, "3.3.3")]
+    [DataRow("1.21.1", "3.3.3", NativeReplacementPolicy.All, "3.3.3")]
+    public void LinuxArm64ResolvesModernLwjglAcrossPoliciesAndVersions(
+        string gameVersion, string inputLwjglVersion, NativeReplacementPolicy policy, string expectedLwjglVersion)
+    {
+        List<Library> libs =
+        [
+            Library($"org.lwjgl:lwjgl:{inputLwjglVersion}"),
+            Library($"org.lwjgl:lwjgl:{inputLwjglVersion}:natives-linux")
+        ];
+
+        var result = Replace(libs, gameVersion, policy, Architecture.Arm64);
+
+        Assert.HasCount(2, result);
+        Assert.AreEqual($"org.lwjgl:lwjgl:{expectedLwjglVersion}", result[0].Name);
+        Assert.AreEqual($"org.lwjgl:lwjgl:{expectedLwjglVersion}:natives-linux-arm64", result[1].Name);
+        Assert.AreEqual(LibraryType.ReplacementNative, LibraryInfoResolver.GetLibType(result[1].Downloads!.Artifact!));
+    }
+
+    [TestMethod]
+    [DataRow("1.19.4", "3.3.1", NativeReplacementPolicy.LegacyOnly)]
+    [DataRow("1.21.1", "3.3.3", NativeReplacementPolicy.LegacyOnly)]
+    [DataRow("1.21.1", "3.3.3", NativeReplacementPolicy.All)]
+    [DataRow("26.3", "3.4.3", NativeReplacementPolicy.LegacyOnly)]
+    public void LinuxArm32SelectsArm32Classifiers(
+        string gameVersion, string lwjglVersion, NativeReplacementPolicy policy)
+    {
+        List<Library> libs =
+        [
+            Library($"org.lwjgl:lwjgl:{lwjglVersion}"),
+            Library($"org.lwjgl:lwjgl:{lwjglVersion}:natives-linux")
+        ];
+
+        var result = Replace(libs, gameVersion, policy, Architecture.Arm);
+
+        Assert.HasCount(2, result);
+        Assert.AreEqual($"org.lwjgl:lwjgl:{lwjglVersion}", result[0].Name);
+        var native = result[1];
+        Assert.AreEqual($"org.lwjgl:lwjgl:{lwjglVersion}:natives-linux-arm32", native.Name);
+        Assert.AreEqual("https://repo1.maven.org/maven2/" + native.Downloads!.Artifact!.Path, native.Downloads.Artifact.Url);
+        Assert.AreEqual(LibraryType.ReplacementNative, LibraryInfoResolver.GetLibType(native.Downloads.Artifact));
+    }
+
+    [TestMethod]
+    [DataRow("windows", Architecture.X64, "org.lwjgl:lwjgl:3.3.3:natives-windows")]
+    [DataRow("windows", Architecture.Arm64, "org.lwjgl:lwjgl:3.3.3:natives-windows-arm64")]
+    [DataRow("windows", Architecture.X86, "org.lwjgl:lwjgl:3.3.3:natives-windows-x86")]
+    [DataRow("osx", Architecture.X64, "org.lwjgl:lwjgl:3.3.3:natives-macos")]
+    [DataRow("osx", Architecture.Arm64, "org.lwjgl:lwjgl:3.3.3:natives-macos-arm64")]
+    [DataRow("linux", Architecture.X64, "org.lwjgl:lwjgl:3.3.3:natives-linux")]
+    [DataRow("linux", Architecture.Arm64, "org.lwjgl:lwjgl:3.3.3:natives-linux-arm64")]
+    [DataRow("linux", Architecture.Arm, "org.lwjgl:lwjgl:3.3.3:natives-linux-arm32")]
+    public void ResolveGameSelectsOnlyMatchingArchitectureNativeFromMultiArchManifest(
+        string osName, Architecture targetArch, string expectedNative)
+    {
+        static Library WithOsRule(string name, string os)
+        {
+            var lib = Library(name);
+            lib.Rules = [new() { Action = "allow", OperatingSystem = new() { Name = os } }];
+            return lib;
+        }
+
+        var rawVersion = new RawVersionModel
+        {
+            Id = "1.21.1",
+            MainClass = "net.minecraft.client.main.Main",
+            Libraries =
+            [
+                Library("org.lwjgl:lwjgl:3.3.3"),
+                WithOsRule("org.lwjgl:lwjgl:3.3.3:natives-linux", "linux"),
+                WithOsRule("org.lwjgl:lwjgl:3.3.3:natives-macos", "osx"),
+                WithOsRule("org.lwjgl:lwjgl:3.3.3:natives-macos-arm64", "osx"),
+                WithOsRule("org.lwjgl:lwjgl:3.3.3:natives-windows", "windows"),
+                WithOsRule("org.lwjgl:lwjgl:3.3.3:natives-windows-arm64", "windows"),
+                WithOsRule("org.lwjgl:lwjgl:3.3.3:natives-windows-x86", "windows")
+            ]
+        };
+        var info = new VersionInfo
+        {
+            Id = rawVersion.Id,
+            Name = rawVersion.Id,
+            DirName = rawVersion.Id,
+            GameBaseVersion = rawVersion.Id,
+            InheritsFrom = null,
+            RawVersion = rawVersion
+        };
+        var platform = osName switch
+        {
+            "windows" => OSPlatform.Windows,
+            "osx" => OSPlatform.OSX,
+            _ => OSPlatform.Linux
+        };
+
+        var resolved = new DefaultVersionLocator(Path.GetTempPath()).ResolveGame(
+            info,
+            NativeReplacementPolicy.LegacyOnly,
+            new JavaRuntimeInfo("java", platform, targetArch, false, false));
+
+        Assert.IsNotNull(resolved);
+        Assert.HasCount(1, resolved.Natives);
+        Assert.AreEqual(expectedNative, resolved.Natives[0].FileInfo.Name);
+        CollectionAssert.AreEquivalent(
+            new[] { "org.lwjgl:lwjgl:3.3.3", expectedNative },
+            resolved.Libraries.Select(l => l.Name).ToArray());
+    }
+
+    [TestMethod]
+    public void OsRulesMatchArchitectureAliasesAndArchScopedDisallow()
+    {
+        JvmRules[] aarch64Allow =
+        [
+            new() { Action = "allow", OperatingSystem = new() { Name = "linux", Arch = "aarch64" } }
+        ];
+        Assert.IsTrue(aarch64Allow.CheckAllow(OSPlatform.Linux, Architecture.Arm64));
+        Assert.IsFalse(aarch64Allow.CheckAllow(OSPlatform.Linux, Architecture.X64));
+
+        JvmRules[] disallowX86 =
+        [
+            new() { Action = "allow" },
+            new() { Action = "disallow", OperatingSystem = new() { Name = "linux", Arch = "x86" } }
+        ];
+        Assert.IsTrue(disallowX86.CheckAllow(OSPlatform.Linux, Architecture.Arm64));
+        Assert.IsFalse(disallowX86.CheckAllow(OSPlatform.Linux, Architecture.X86));
+
+        Assert.AreEqual("arm32", SystemInfoHelper.GetArchName(Architecture.Arm));
+        Assert.AreEqual("arm64", SystemInfoHelper.GetArchName(Architecture.Arm64));
+    }
 }

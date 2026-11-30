@@ -58,26 +58,18 @@ public static partial class NativeReplaceHelper
         javaPlatform ??= SystemInfoHelper.GetOsPlatform();
         javaArch ??= RuntimeInformation.OSArchitecture;
 
-        if (javaPlatform == OSPlatform.Linux)
-        {
-            if (useSystemGlfwOnLinux || useSystemOpenAlOnLinux)
-                libs =
-                [
-                    .. libs.Where(original =>
-                    {
-                        var maven = original.Name.ResolveMavenString();
-                        return maven == null || maven.OrganizationName != "org.lwjgl" ||
-                               !maven.Classifier.StartsWith("natives", StringComparison.Ordinal) ||
-                               !(useSystemGlfwOnLinux && maven.ArtifactId == "lwjgl-glfw" ||
-                                 useSystemOpenAlOnLinux && maven.ArtifactId == "lwjgl-openal");
-                    })
-                ];
-
-            // Modern Mojang manifests still only list Linux x64 natives. Selecting the
-            // JVM architecture must also work under LegacyOnly and for unknown game IDs.
-            if (javaArch == Architecture.Arm64)
-                libs = ReplaceModernLinuxArm64Natives(libs);
-        }
+        if (javaPlatform == OSPlatform.Linux && (useSystemGlfwOnLinux || useSystemOpenAlOnLinux))
+            libs =
+            [
+                .. libs.Where(original =>
+                {
+                    var maven = original.Name.ResolveMavenString();
+                    return maven == null || maven.OrganizationName != "org.lwjgl" ||
+                           !maven.Classifier.StartsWith("natives", StringComparison.Ordinal) ||
+                           !(useSystemGlfwOnLinux && maven.ArtifactId == "lwjgl-glfw" ||
+                             useSystemOpenAlOnLinux && maven.ArtifactId == "lwjgl-openal");
+                })
+            ];
 
         var replaceKey = GetNativeKey(javaPlatform.Value, javaArch.Value);
         var replaceDic = replaceKey switch
@@ -94,17 +86,11 @@ public static partial class NativeReplaceHelper
             _ => null
         };
 
-        var replaced = new List<Library>();
-
-        var osCheckFlag = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
-
-        if (javaArch.Value == Architecture.X86 && osCheckFlag)
-            return libs;
-
-        var isNotLinux = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+        var osCheckFlag = javaPlatform.Value == OSPlatform.Windows ||
+                          javaPlatform.Value == OSPlatform.OSX ||
+                          javaPlatform.Value == OSPlatform.Linux;
+        var isNotLinux = javaPlatform.Value == OSPlatform.Windows || javaPlatform.Value == OSPlatform.OSX;
         var mcVersion = GameVersionHelper.TryGetMcVersion(versions);
-
-        if (string.IsNullOrEmpty(mcVersion) && policy == NativeReplacementPolicy.LegacyOnly) return libs;
 
         var versionsArr = mcVersion?.Split('.', StringSplitOptions.RemoveEmptyEntries);
         var minor = -1;
@@ -113,48 +99,111 @@ public static partial class NativeReplaceHelper
         if (versionsArr is { Length: >= 2 } && versionsArr[0] == "1")
             minor = int.TryParse(versionsArr[1], out var outMinor) ? outMinor : -1;
 
-        if (javaArch.Value == Architecture.Arm64 &&
-            isNotLinux &&
-            minor is -1 or >= 19)
-            return libs;
+        var shouldApplyTable =
+            replaceDic != null &&
+            !(javaArch.Value == Architecture.X86 && osCheckFlag) &&
+            !(string.IsNullOrEmpty(mcVersion) && policy == NativeReplacementPolicy.LegacyOnly) &&
+            !(javaArch.Value == Architecture.Arm64 && isNotLinux && minor is -1 or >= 19) &&
+            !(minor is -1 or >= 19 && policy == NativeReplacementPolicy.LegacyOnly);
 
-        if (replaceDic == null) return libs;
-        if (minor is -1 or >= 19 && policy == NativeReplacementPolicy.LegacyOnly) return libs;
-
-        foreach (var original in libs)
+        if (shouldApplyTable)
         {
-            if (!original.Rules.CheckAllow()) continue;
+            var replaced = new List<Library>(libs.Count);
 
-            var isNative = original.Natives != null;
-
-            if (isNative)
+            foreach (var original in libs)
             {
-                if (!replaceDic.TryGetValue($"{original.Name}:natives", out var candidateNative) ||
-                    candidateNative == null)
+                if (!original.Rules.CheckAllow(javaPlatform, javaArch)) continue;
+
+                var isNative = original.Natives != null;
+
+                if (isNative)
+                {
+                    if (!replaceDic!.TryGetValue($"{original.Name}:natives", out var candidateNative) ||
+                        candidateNative == null)
+                    {
+                        replaced.Add(original);
+                        continue;
+                    }
+
+                    replaced.Add(CloneWithMetadata(candidateNative, original));
+                    continue;
+                }
+
+                // Libraries
+                if (!replaceDic!.TryGetValue(original.Name, out var candidateLib) || candidateLib == null)
                 {
                     replaced.Add(original);
                     continue;
                 }
 
-                replaced.Add(candidateNative);
-                continue;
+                // Prefer a native already supplied by the manifest instead of creating duplicates.
+                if (!original.Name.Equals(candidateLib.Name, StringComparison.Ordinal) &&
+                    libs.Any(lib => lib.Name.Equals(candidateLib.Name, StringComparison.Ordinal)))
+                    continue;
+
+                replaced.Add(CloneWithMetadata(candidateLib, original));
             }
 
-            // Libraries
-            if (!replaceDic.TryGetValue(original.Name, out var candidateLib) || candidateLib == null)
-            {
-                replaced.Add(original);
-                continue;
-            }
-
-            replaced.Add(candidateLib);
+            libs = replaced;
         }
 
-        return replaced;
+        // Modern Mojang manifests still only list Linux x64 natives. Selecting the
+        // JVM architecture (arm64/arm32) must also work under LegacyOnly and for unknown game IDs.
+        if (javaPlatform == OSPlatform.Linux && javaArch is Architecture.Arm64 or Architecture.Arm)
+            libs = ReplaceModernLinuxNatives(libs, javaArch.Value);
+
+        return libs;
     }
 
-    static List<Library> ReplaceModernLinuxArm64Natives(List<Library> libs)
+    static Library CloneWithMetadata(Library candidate, Library original) => new()
     {
+        Name = candidate.Name,
+        Downloads = candidate.Downloads == null
+            ? null
+            : new Downloads
+            {
+                Artifact = candidate.Downloads.Artifact == null
+                    ? null
+                    : new FileInfo
+                    {
+                        Name = candidate.Downloads.Artifact.Name ?? candidate.Name,
+                        Path = candidate.Downloads.Artifact.Path,
+                        Sha1 = candidate.Downloads.Artifact.Sha1,
+                        Size = candidate.Downloads.Artifact.Size,
+                        Url = candidate.Downloads.Artifact.Url
+                    },
+                Classifiers = candidate.Downloads.Classifiers?.ToDictionary(
+                    static kvp => kvp.Key,
+                    kvp => new FileInfo
+                    {
+                        Name = kvp.Value.Name ?? candidate.Name,
+                        Path = kvp.Value.Path,
+                        Sha1 = kvp.Value.Sha1,
+                        Size = kvp.Value.Size,
+                        Url = kvp.Value.Url
+                    })
+            },
+        Extract = candidate.Extract ?? original.Extract,
+        Natives = candidate.Natives,
+        Rules = candidate.Rules ?? original.Rules,
+        CheckSums = candidate.CheckSums,
+        ClientRequired = original.ClientRequired,
+        ServerRequired = original.ServerRequired,
+        Url = candidate.Url
+    };
+
+    static List<Library> ReplaceModernLinuxNatives(List<Library> libs, Architecture javaArch)
+    {
+        var (targetClassifier, metadataTable) = javaArch switch
+        {
+            Architecture.Arm64 => ("natives-linux-arm64", NativeReplaceModel.LinuxArm64),
+            Architecture.Arm => ("natives-linux-arm32", NativeReplaceModel.LinuxArm86),
+            _ => (null, null)
+        };
+
+        if (targetClassifier == null || metadataTable == null)
+            return libs;
+
         List<Library> replaced = [with(capacity: libs.Count)];
         foreach (var original in libs)
         {
@@ -166,20 +215,20 @@ public static partial class NativeReplaceHelper
             }
 
             var maven = original.Name.ResolveMavenString();
-            // Earlier LWJGL releases use the table to upgrade Java bindings and natives together.
+            // LWJGL publishes natives-linux-arm64 / natives-linux-arm32 classifiers on Maven Central since 3.2.3.
             if (maven == null || maven.Classifier != "natives-linux" ||
-                !Version.TryParse(maven.Version, out var version) || version < new Version(3, 3, 2))
+                !Version.TryParse(maven.Version, out var version) || version < new Version(3, 2, 3))
             {
                 replaced.Add(original);
                 continue;
             }
 
-            var name = $"org.lwjgl:{maven.ArtifactId}:{maven.Version}:natives-linux-arm64";
+            var name = $"org.lwjgl:{maven.ArtifactId}:{maven.Version}:{targetClassifier}";
             // Prefer a native already supplied by the manifest, including its checksums.
             if (libs.Any(lib => lib.Name == name)) continue;
 
             var path = name.ResolveMavenString()!.Path;
-            NativeReplaceModel.LinuxArm64.TryGetValue(original.Name, out var candidate);
+            metadataTable.TryGetValue(original.Name, out var candidate);
             var download = candidate?.Name == name ? candidate.Downloads?.Artifact : null;
             replaced.Add(new Library
             {
@@ -195,7 +244,7 @@ public static partial class NativeReplaceHelper
                         Name = name,
                         Path = path,
                         Url = $"https://repo1.maven.org/maven2/{path}",
-                        // The x64 artifact's SHA1 and size cannot validate the ARM64 JAR.
+                        // The x64 artifact's SHA1 and size cannot validate the ARM JAR.
                         Sha1 = download?.Sha1,
                         Size = download?.Size ?? 0
                     }

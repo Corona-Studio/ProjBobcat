@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 using ProjBobcat.Class.Helper;
 
@@ -12,14 +13,21 @@ public class OperatingSystemRules
 
     [JsonPropertyName("arch")] public string? Arch { get; set; }
 
-    public bool IsAllow()
+    public bool IsAllow() => this.IsAllow(null, null);
+
+    public bool IsAllow(OSPlatform? targetPlatform, Architecture? targetArch)
     {
+        var osSymbol = targetPlatform.HasValue
+            ? SystemInfoHelper.GetOsSymbol(targetPlatform.Value)
+            : Constants.OsSymbol;
+
         if (!string.IsNullOrEmpty(this.Name) &&
-            !this.Name.Equals(Constants.OsSymbol, StringComparison.OrdinalIgnoreCase)) return false;
+            !this.Name.Equals(osSymbol, StringComparison.OrdinalIgnoreCase)) return false;
 
-        if (!string.IsNullOrEmpty(this.Arch) && this.Arch != SystemInfoHelper.GetSystemArch()) return false;
+        var arch = targetArch ?? RuntimeInformation.OSArchitecture;
+        if (!string.IsNullOrEmpty(this.Arch) && !SystemInfoHelper.IsSameArchitecture(this.Arch, arch)) return false;
 
-        if (OperatingSystem.IsWindows())
+        if ((targetPlatform == null || targetPlatform == OSPlatform.Windows) && OperatingSystem.IsWindows())
             if (!string.IsNullOrEmpty(this.Version) &&
                 this.Version != $"^{Platforms.Windows.SystemInfoHelper.GetWindowsMajorVersion()}\\.")
                 return false;

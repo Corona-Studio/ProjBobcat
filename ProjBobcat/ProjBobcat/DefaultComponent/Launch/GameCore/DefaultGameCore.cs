@@ -17,7 +17,6 @@ using ProjBobcat.Class.Model;
 using ProjBobcat.Class.Model.YggdrasilAuth;
 using ProjBobcat.DefaultComponent.Authenticator;
 using ProjBobcat.Event;
-using FileInfo = System.IO.FileInfo;
 
 namespace ProjBobcat.DefaultComponent.Launch.GameCore;
 
@@ -48,6 +47,96 @@ public sealed partial class DefaultGameCore : GameCoreBase
         foreach (var (key, value) in ParseGameEnv(environmentVariables))
             process.EnvironmentVariables[key] = value;
     }
+
+    public static async Task ExtractNativesAsync(
+        string rootPath,
+        string nativeRootPath,
+        IReadOnlyList<NativeFileInfo> natives,
+        Architecture? targetArch = null,
+        Action<string>? onEntryExtracted = null)
+    {
+        var effectiveArch = targetArch ?? RuntimeInformation.OSArchitecture;
+
+        if (!Directory.Exists(nativeRootPath))
+            Directory.CreateDirectory(nativeRootPath);
+
+        foreach (var n in natives)
+        {
+            if (string.IsNullOrEmpty(n.FileInfo.Path)) continue;
+
+            var path = Path.Combine(rootPath, GamePathHelper.GetLibraryPath(n.FileInfo.Path));
+
+            if (!File.Exists(path)) continue;
+
+            await using var stream = File.OpenRead(path);
+            await using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+
+            foreach (var entry in archive.Entries)
+            {
+                var entryName = entry.FullName.Replace('\\', '/');
+
+                if (entry.IsDirectory() || entryName.EndsWith('/'))
+                    continue;
+
+                if (ShouldSkipNativeEntry(entryName, n.Extract?.Exclude, effectiveArch))
+                    continue;
+
+                var fileName = Path.GetFileName(entryName);
+                if (string.IsNullOrEmpty(fileName))
+                    continue;
+
+                onEntryExtracted?.Invoke(entry.FullName);
+
+                var extractPath = Path.Combine(nativeRootPath, fileName);
+
+                await using var fs = File.Create(extractPath);
+                await using var entryStream = await entry.OpenAsync();
+
+                await entryStream.CopyToAsync(fs);
+            }
+        }
+    }
+
+    private static bool ShouldSkipNativeEntry(string entryName, string[]? exclude, Architecture targetArch)
+    {
+        if (exclude != null &&
+            exclude.Any(e => entryName.StartsWith(e.Replace('\\', '/'), StringComparison.Ordinal)))
+            return true;
+
+        if (entryName.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (entryName.EndsWith(".sha1", StringComparison.OrdinalIgnoreCase) ||
+            entryName.EndsWith(".git", StringComparison.OrdinalIgnoreCase) ||
+            entryName.EndsWith(".class", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // LWJGL 3.3+ native JARs store binaries under <os>/<arch>/<module>/<lib>.
+        // Skip entries targeting a different CPU architecture to avoid cross-arch overwrites.
+        var firstSlash = entryName.IndexOf('/');
+        if (firstSlash > 0)
+        {
+            var secondSlash = entryName.IndexOf('/', firstSlash + 1);
+            if (secondSlash > firstSlash + 1)
+            {
+                var osSegment = entryName[..firstSlash];
+                var archSegment = entryName[(firstSlash + 1)..secondSlash];
+                if (IsKnownNativeOsSegment(osSegment) &&
+                    SystemInfoHelper.TryParseArch(archSegment, out var entryArch) &&
+                    entryArch != targetArch)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsKnownNativeOsSegment(string segment) =>
+        segment.Equals("linux", StringComparison.OrdinalIgnoreCase) ||
+        segment.Equals("windows", StringComparison.OrdinalIgnoreCase) ||
+        segment.Equals("macos", StringComparison.OrdinalIgnoreCase) ||
+        segment.Equals("osx", StringComparison.OrdinalIgnoreCase) ||
+        segment.Equals("freebsd", StringComparison.OrdinalIgnoreCase);
 
     public static void ApplyWrapperCommand(ProcessStartInfo process, IReadOnlyList<string> wrapper)
     {
@@ -329,46 +418,13 @@ public sealed partial class DefaultGameCore : GameCoreBase
                 DirectoryHelper.CleanDirectory(nativeRootPath);
                 this.CleanupOldNatives(settings);
 
-                foreach (var n in resolvedVersion.Natives)
-                {
-                    var path =
-                        Path.Combine(this.RootPath, GamePathHelper.GetLibraryPath(n.FileInfo.Path!));
-
-                    if (!File.Exists(path)) continue;
-
-                    await using var stream = File.OpenRead(path);
-                    await using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-
-                    foreach (var entry in archive.Entries)
-                    {
-                        if (n.Extract?.Exclude != null &&
-                            n.Extract.Exclude.Any(e => entry.FullName.StartsWith(e, StringComparison.Ordinal)))
-                            continue;
-
-                        var extractPath = Path.Combine(nativeRootPath, entry.FullName);
-                        if (entry.IsDirectory())
-                        {
-                            if (!Directory.Exists(extractPath))
-                                Directory.CreateDirectory(extractPath);
-
-                            continue;
-                        }
-
-                        this.InvokeLaunchLogThenStart(settings.Version, $"[Extracting natives] - {entry.FullName}",
-                            ref currentTimestamp);
-
-                        var fi = new FileInfo(extractPath);
-                        var di = fi.Directory ?? new DirectoryInfo(Path.GetDirectoryName(extractPath)!);
-
-                        if (!di.Exists)
-                            di.Create();
-
-                        await using var fs = fi.OpenWrite();
-                        await using var entryStream = await entry.OpenAsync();
-
-                        await entryStream.CopyToAsync(fs);
-                    }
-                }
+                await ExtractNativesAsync(
+                    this.RootPath,
+                    nativeRootPath,
+                    resolvedVersion.Natives,
+                    java?.JavaArch,
+                    entryName => this.InvokeLaunchLogThenStart(settings.Version, $"[Extracting natives] - {entryName}",
+                        ref currentTimestamp));
             }
             catch (Exception e)
             {

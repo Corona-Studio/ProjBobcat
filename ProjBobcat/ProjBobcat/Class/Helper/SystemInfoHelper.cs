@@ -24,15 +24,80 @@ public static class SystemInfoHelper
         throw new PlatformNotSupportedException();
     }
 
-    public static string GetSystemArch()
+    public static string GetOsSymbol(OSPlatform platform)
     {
-        return RuntimeInformation.OSArchitecture switch
+        if (platform == OSPlatform.Windows) return Constants.Windows.Os;
+        if (platform == OSPlatform.Linux) return Constants.UnixKind.Os;
+        if (platform == OSPlatform.OSX) return Constants.MacOs.Os;
+
+        throw new PlatformNotSupportedException($"Unknown operating system: {platform}");
+    }
+
+    public static string GetSystemArch() => GetArchName(RuntimeInformation.OSArchitecture);
+
+    public static string GetArchName(Architecture architecture)
+    {
+        return architecture switch
         {
             Architecture.X86 => "x86",
             Architecture.X64 => "x64",
+            Architecture.Arm => "arm32",
             Architecture.Arm64 => "arm64",
-            var arch => throw new ArgumentOutOfRangeException($"Unknown system arch: {arch}")
+            Architecture.LoongArch64 => "loongarch64",
+            Architecture.RiscV64 => "riscv64",
+            Architecture.Ppc64le => "ppc64le",
+            Architecture.S390x => "s390x",
+            _ => throw new ArgumentOutOfRangeException(nameof(architecture), architecture, $"Unknown system arch: {architecture}")
         };
+    }
+
+    public static bool TryParseArch(string? arch, out Architecture parsed)
+    {
+        if (string.IsNullOrWhiteSpace(arch))
+        {
+            parsed = default;
+            return false;
+        }
+
+        switch (arch.Trim().ToLowerInvariant())
+        {
+            case "x86" or "i386" or "i686" or "x32":
+                parsed = Architecture.X86;
+                return true;
+            case "x64" or "x86_64" or "amd64":
+                parsed = Architecture.X64;
+                return true;
+            case "arm" or "arm32" or "armhf" or "armv7" or "armv7l":
+                parsed = Architecture.Arm;
+                return true;
+            case "arm64" or "aarch64":
+                parsed = Architecture.Arm64;
+                return true;
+            case "loongarch64":
+                parsed = Architecture.LoongArch64;
+                return true;
+            case "riscv64":
+                parsed = Architecture.RiscV64;
+                return true;
+            case "ppc64le":
+                parsed = Architecture.Ppc64le;
+                return true;
+            case "s390x":
+                parsed = Architecture.S390x;
+                return true;
+            default:
+                parsed = default;
+                return false;
+        }
+    }
+
+    public static bool IsSameArchitecture(string? arch, Architecture targetArch)
+    {
+        if (string.IsNullOrWhiteSpace(arch)) return true;
+
+        return TryParseArch(arch, out var parsed)
+            ? parsed == targetArch
+            : arch.Trim().Equals(GetArchName(targetArch), StringComparison.OrdinalIgnoreCase);
     }
 
     [SupportedOSPlatform("windows10.0.10586")]

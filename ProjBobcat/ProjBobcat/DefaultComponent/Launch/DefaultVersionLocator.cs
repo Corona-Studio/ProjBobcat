@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using ProjBobcat.Class;
 using ProjBobcat.Class.Helper;
@@ -57,7 +58,13 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
         return this.ToVersion(id);
     }
 
-    public override IEnumerable<string> ParseJvmArguments(JsonElement[]? arguments)
+    public override IEnumerable<string> ParseJvmArguments(JsonElement[]? arguments) =>
+        ParseJvmArguments(arguments, null, null);
+
+    private static IEnumerable<string> ParseJvmArguments(
+        JsonElement[]? arguments,
+        OSPlatform? targetPlatform,
+        Architecture? targetArch)
     {
         if ((arguments?.Length ?? 0) == 0)
             yield break;
@@ -74,7 +81,7 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
             }
 
             if (jvmRule.TryGetProperty("rules", out var rules))
-                if (!(rules.Deserialize(SerializerContext.Default.JvmRulesArray)?.CheckAllow() ?? false))
+                if (!(rules.Deserialize(SerializerContext.Default.JvmRulesArray)?.CheckAllow(targetPlatform, targetArch) ?? false))
                     continue;
             if (!jvmRule.TryGetProperty("value", out var value)) continue;
 
@@ -171,19 +178,52 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
     /// </summary>
     /// <param name="libraries">反序列化后的库数据。Deserialized library data.</param>
     /// <returns>二元组（包含一组list，T1是Natives列表，T2是Libraries列表）。A tuple.(T1 -> Natives, T2 -> Libraries)</returns>
-    public override (List<NativeFileInfo>, List<FileInfo>) GetNatives(Library[] libraries)
+    public override (List<NativeFileInfo>, List<FileInfo>) GetNatives(Library[] libraries) =>
+        GetNatives(libraries, null, null);
+
+    private static (List<NativeFileInfo>, List<FileInfo>) GetNatives(
+        Library[] libraries,
+        OSPlatform? targetPlatform,
+        Architecture? targetArch)
     {
         var result = (new List<NativeFileInfo>(), new List<FileInfo>());
+        var effectiveArch = targetArch ?? RuntimeInformation.OSArchitecture;
+        var osSymbol = targetPlatform.HasValue
+            ? SystemInfoHelper.GetOsSymbol(targetPlatform.Value)
+            : Constants.OsSymbol;
 
         var isForge = libraries
             .Any(l => l.Name.Contains("minecraftforge", StringComparison.OrdinalIgnoreCase));
+
+        // Pre-scan allowed new-style native libraries so architecture-specific variants
+        // (e.g. natives-windows vs natives-windows-arm64 / natives-windows-x86) do not collide.
+        var nativeGroups = new Dictionary<(string ArtifactKey, string OsPart), List<Architecture?>>();
+        foreach (var lib in libraries)
+        {
+            if (!lib.ClientRequired && !isForge) continue;
+            if (!lib.Rules.CheckAllow(targetPlatform, targetArch)) continue;
+            if (!lib.IsNewNativeLib()) continue;
+
+            var maven = lib.Name.ResolveMavenString();
+            if (maven == null || !TryParseNativeClassifier(maven.Classifier, out var osPart, out var explicitArch))
+                continue;
+
+            var groupKey = ($"{maven.OrganizationName}:{maven.ArtifactId}:{maven.Version}", osPart);
+            if (!nativeGroups.TryGetValue(groupKey, out var archList))
+            {
+                archList = [];
+                nativeGroups[groupKey] = archList;
+            }
+
+            archList.Add(explicitArch);
+        }
 
         // 扫描库数据。
         // Scan the library data.
         foreach (var lib in libraries)
         {
             if (!lib.ClientRequired && !isForge) continue;
-            if (!lib.Rules.CheckAllow()) continue;
+            if (!lib.Rules.CheckAllow(targetPlatform, targetArch)) continue;
 
             // 不同版本的Minecraft有不同的library JSON字符串的结构。
             // Different versions of Minecraft have different library JSON's structure.
@@ -192,25 +232,40 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
             // Native JARs are also added to the classpath so that
             // LWJGL 3.4+ can self-extract from them at runtime.
             if (lib.IsNewNativeLib())
+            {
+                if (!ShouldSelectNewNativeForArch(lib, effectiveArch, targetArch.HasValue, nativeGroups))
+                    continue;
+
                 result.Item1.Add(new NativeFileInfo
                 {
                     Extract = lib.Extract,
                     FileInfo = lib.Downloads!.Artifact!
                 });
+            }
 
             var isNative = (lib.Natives?.Count ?? 0) > 0;
             if (isNative)
             {
-                /*
-                var key =
-                    lib.Natives!.TryGetValue(Constants.OsSymbol, out var value)
-                        ? value.Replace("${arch}", SystemArch.CurrentArch.ToString("{0}"))
-                        : $"natives-{Constants.OsSymbol}";
-                */
+                if (!lib.Natives!.TryGetValue(osSymbol, out var value)) continue;
 
-                if (!lib.Natives!.TryGetValue(Constants.OsSymbol, out var value)) continue;
+                var archToken = effectiveArch switch
+                {
+                    Architecture.X86 => "32",
+                    Architecture.X64 => "64",
+                    _ => SystemInfoHelper.GetArchName(effectiveArch)
+                };
+                var key = value.Replace("${arch}", archToken);
 
-                var key = value.Replace("${arch}", SystemInfoHelper.GetSystemArch().TrimStart('x'));
+                // Prefer an architecture-suffixed classifier (e.g. natives-linux-arm64 / natives-linux-arm32)
+                // when present in the manifest's classifiers map.
+                if (effectiveArch != Architecture.X64 && lib.Downloads?.Classifiers != null)
+                {
+                    var archSuffix = SystemInfoHelper.GetArchName(effectiveArch);
+                    var archClassifierKey = $"{key}-{archSuffix}";
+                    if (!key.EndsWith($"-{archSuffix}", StringComparison.OrdinalIgnoreCase) &&
+                        lib.Downloads.Classifiers.ContainsKey(archClassifierKey))
+                        key = archClassifierKey;
+                }
 
                 FileInfo libFi;
                 if (lib.Downloads?.Classifiers?.ContainsKey(key) ?? false)
@@ -293,6 +348,76 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
         return result;
     }
 
+    private static bool TryParseNativeClassifier(string classifier, out string osPart, out Architecture? explicitArch)
+    {
+        const string prefix = "natives-";
+        if (string.IsNullOrEmpty(classifier) || !classifier.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            osPart = string.Empty;
+            explicitArch = null;
+            return false;
+        }
+
+        var suffix = classifier[prefix.Length..].ToLowerInvariant();
+        ReadOnlySpan<(string Suffix, Architecture Arch)> archSuffixes =
+        [
+            ("-loongarch64", Architecture.LoongArch64),
+            ("-riscv64", Architecture.RiscV64),
+            ("-ppc64le", Architecture.Ppc64le),
+            ("-aarch64", Architecture.Arm64),
+            ("-x86_64", Architecture.X64),
+            ("-arm64", Architecture.Arm64),
+            ("-arm32", Architecture.Arm),
+            ("-armhf", Architecture.Arm),
+            ("-amd64", Architecture.X64),
+            ("-x64", Architecture.X64),
+            ("-x86", Architecture.X86),
+            ("-x32", Architecture.X86)
+        ];
+
+        foreach (var (archSuffix, arch) in archSuffixes)
+        {
+            if (suffix.EndsWith(archSuffix, StringComparison.Ordinal))
+            {
+                osPart = suffix[..^archSuffix.Length];
+                explicitArch = arch;
+                return !string.IsNullOrEmpty(osPart);
+            }
+        }
+
+        osPart = suffix;
+        explicitArch = null;
+        return !string.IsNullOrEmpty(osPart);
+    }
+
+    private static bool ShouldSelectNewNativeForArch(
+        Library lib,
+        Architecture effectiveArch,
+        bool hasExplicitTargetArch,
+        Dictionary<(string ArtifactKey, string OsPart), List<Architecture?>> nativeGroups)
+    {
+        var maven = lib.Name.ResolveMavenString();
+        if (maven == null || !TryParseNativeClassifier(maven.Classifier, out var osPart, out var explicitArch))
+            return true;
+
+        var groupKey = ($"{maven.OrganizationName}:{maven.ArtifactId}:{maven.Version}", osPart);
+        nativeGroups.TryGetValue(groupKey, out var groupArchs);
+
+        if (explicitArch.HasValue)
+        {
+            if (explicitArch.Value == effectiveArch)
+                return true;
+
+            // When targetArch is explicitly known (e.g. ResolveGame), skip mismatched arch natives.
+            // In 1-arg GetNatives, only skip mismatched arch natives when sibling variants exist.
+            return !hasExplicitTargetArch && (groupArchs == null || groupArchs.Count <= 1);
+        }
+
+        // Unqualified classifier (e.g. natives-windows, natives-macos, natives-linux):
+        // skip it if an exact arch-specific sibling is already present for this artifact & OS.
+        return groupArchs == null || !groupArchs.Contains(effectiveArch);
+    }
+
     /// <summary>
     ///     反序列化基础游戏JSON信息，以供解析器处理。
     ///     Deserialize basic JSON data of the game to make the data processable for the analyzer.
@@ -369,6 +494,8 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
             return null;
 
         List<RawVersionModel> inherits = [versionInfo.RawVersion, .. versionInfo.InheritsVersions ?? []];
+        var targetPlatform = javaRuntimeInfo?.JavaPlatform ?? SystemInfoHelper.GetOsPlatform();
+        var targetArch = javaRuntimeInfo?.JavaArch ?? RuntimeInformation.OSArchitecture;
         var libraries = new List<FileInfo>();
         var natives = new List<NativeFileInfo>();
         var availableGameArgs = new Dictionary<string, string>();
@@ -398,8 +525,8 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
                     inherits,
                     [.. inherits[i].Libraries],
                     nativeReplacementPolicy,
-                    javaRuntimeInfo?.JavaPlatform,
-                    javaRuntimeInfo?.JavaArch,
+                    targetPlatform,
+                    targetArch,
                     javaRuntimeInfo?.UseSystemGlfwOnLinux ?? false,
                     javaRuntimeInfo?.UseSystemOpenAlOnLinux ?? false);
 
@@ -412,11 +539,11 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
 
                 if (flag)
                 {
-                    var rootLibs = this.GetNatives([.. inheritsLibs]);
+                    var rootLibs = GetNatives([.. inheritsLibs], targetPlatform, targetArch);
                     libraries = rootLibs.Item2;
                     natives = rootLibs.Item1;
 
-                    jvmArgList.AddRange(this.ParseJvmArguments(inherits[i].Arguments?.Jvm));
+                    jvmArgList.AddRange(ParseJvmArguments(inherits[i].Arguments?.Jvm, targetPlatform, targetArch));
 
                     var rootArgs = ParseGameArguments(
                         inherits[i].MinecraftArguments,
@@ -429,7 +556,7 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
                     continue;
                 }
 
-                var middleLibs = this.GetNatives([.. inheritsLibs]);
+                var middleLibs = GetNatives([.. inheritsLibs], targetPlatform, targetArch);
 
                 foreach (var mL in middleLibs.Item2)
                 {
@@ -474,7 +601,7 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
                         .ToList();
                 natives.AddRange(moreMiddleNatives);
 
-                var jvmArgs = this.ParseJvmArguments(inherits[i].Arguments?.Jvm);
+                var jvmArgs = ParseJvmArguments(inherits[i].Arguments?.Jvm, targetPlatform, targetArch);
                 var middleGameArgs = ParseGameArguments(
                     inherits[i].MinecraftArguments,
                     inherits[i].Arguments?.Game);
@@ -658,16 +785,16 @@ public sealed class DefaultVersionLocator : VersionLocatorBase
             [versionInfo.RawVersion],
             rawLibs,
             nativeReplacementPolicy,
-            javaRuntimeInfo?.JavaPlatform,
-            javaRuntimeInfo?.JavaArch,
+            targetPlatform,
+            targetArch,
             javaRuntimeInfo?.UseSystemGlfwOnLinux ?? false,
             javaRuntimeInfo?.UseSystemOpenAlOnLinux ?? false);
 
-        var libs = this.GetNatives([.. rawLibs]);
+        var libs = GetNatives([.. rawLibs], targetPlatform, targetArch);
 
         libraries = libs.Item2;
         natives = libs.Item1;
-        jvmArguments = [.. this.ParseJvmArguments(versionInfo.RawVersion.Arguments?.Jvm)];
+        jvmArguments = [.. ParseJvmArguments(versionInfo.RawVersion.Arguments?.Jvm, targetPlatform, targetArch)];
 
         var gameArgs = ParseGameArguments(
             versionInfo.RawVersion.MinecraftArguments,

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using ProjBobcat.Class.Model;
 
 namespace ProjBobcat.Class.Helper;
@@ -25,7 +26,13 @@ public static class RulesHelper
         ///     检查该Rule是否被允许
         /// </summary>
         /// <returns></returns>
-        public bool CheckAllow()
+        public bool CheckAllow() => rules.CheckAllow(null, null);
+
+        /// <summary>
+        ///     检查该Rule在目标平台和架构下是否被允许
+        /// </summary>
+        /// <returns></returns>
+        public bool CheckAllow(OSPlatform? targetPlatform, Architecture? targetArch)
         {
             if (rules == null) return true;
 
@@ -48,13 +55,13 @@ public static class RulesHelper
                 if (rule.OperatingSystem == null) return rule.Action == "allow";
                 if (rule.Action == "disallow")
                 {
-                    if (rule.OperatingSystem.Name?.Equals(Constants.OsSymbol, StringComparison.OrdinalIgnoreCase) ?? false)
+                    if (rule.OperatingSystem.IsAllow(targetPlatform, targetArch))
                         return false;
 
                     continue;
                 }
 
-                ruleFlag = ruleFlag || rule.OperatingSystem.IsAllow();
+                ruleFlag = ruleFlag || rule.OperatingSystem.IsAllow(targetPlatform, targetArch);
             }
 
             return ruleFlag;
