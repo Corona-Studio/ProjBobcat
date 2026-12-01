@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <_ProjBobcatParentBuildTargets>$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))</_ProjBobcatParentBuildTargets>
+  </PropertyGroup>
+  <Import Project="$(_ProjBobcatParentBuildTargets)" Condition="'$(_ProjBobcatParentBuildTargets)' != ''" />
+  <PropertyGroup Condition="'$(TargetFramework)' != '' And $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) And !$([System.String]::Copy('$(Features)').Contains('runtime-async='))">
+    <Features>$(Features);runtime-async=on</Features>
+  </PropertyGroup>
+</Project>
